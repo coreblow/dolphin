@@ -1,42 +1,62 @@
 # Dolphin
 
-CoreBlow-native typed workflow shell.
+Typed, resumable workflow runtime and execution engine for CoreBlow.
 
 ## Overview
 
-Dolphin is part of the CoreBlow public repository family. Platform companion code for CoreBlow environments.
+Dolphin is part of the CoreBlow public repository family. It provides a structured workflow execution engine featuring atomic checkpoint persistence on disk, transient failure retries, crash recovery, and CLI execution.
 
 This repository follows the same ecosystem split that CoreBlow uses to keep release surfaces small, auditable, and independently governed.
 
 ## Repository Role
 
+- Status: Active
 - Phase: 4
 - Priority: workflow
 - Kind: workflow-shell
 - Family: CoreBlow public repository family
 - Branding: CoreBlow
 
-## Scope
+## Features
 
-- Platform-specific integration files.
-- Companion node contracts.
-- Checks that keep the platform surface buildable.
+- **Typed Workflow Plans**: Validates unique step identifiers, execution commands, and input schemas before launching.
+- **Atomic Checkpoint Persistence**: Records execution state atomically to disk after every step transition (`running`, `completed`, `failed`).
+- **Crash Recovery & Resume**: Resumes interrupted or crashed workflows seamlessly, skipping already completed steps without re-executing them.
+- **Configurable Retries**: Supports step-level retry attempts with configurable exponential/fixed delays (`retries`, `retryDelayMs`).
+- **Supervised Execution**: Supervised execution with timeouts and structured output capture.
 
-## Out of Scope
+## Usage
 
-- Core runtime releases.
-- Cross-platform feature policy.
+### Command Line Interface
 
-## Key Files
+```sh
+# Validate a workflow definition file
+node src/cli.mjs --plan=workflow.json --validate
 
-- `.gitignore`
-- `package.json`
-- `src/cli.mjs`
-- `src/workflow.mjs`
-- `test/workflow.test.mjs`
-- `.github/CODEOWNERS`
-- `.github/dependabot.yml`
-- `.github/ISSUE_TEMPLATE/bug_report.yml`
+# Execute workflow with checkpoint persistence
+node src/cli.mjs --plan=workflow.json --checkpoint=.coreblow/checkpoint.json --run
+
+# Resume an interrupted workflow from saved checkpoint
+node src/cli.mjs --plan=workflow.json --checkpoint=.coreblow/checkpoint.json --resume
+```
+
+### Programmatic Usage
+
+```javascript
+import { WorkflowPlan, WorkflowStep, WorkflowRuntime } from "@coreblow/dolphin";
+
+const step1 = new WorkflowStep({ id: "check", command: "coreblow doctor" });
+const step2 = new WorkflowStep({ id: "test", command: "pnpm test", retries: 2, retryDelayMs: 1000 });
+
+const plan = new WorkflowPlan([step1, step2], { id: "ci_pipeline" });
+const runtime = new WorkflowRuntime({
+  plan,
+  checkpointPath: "./checkpoint.json",
+});
+
+const result = await runtime.execute();
+console.log("Workflow completed:", result.ok);
+```
 
 ## Development
 
