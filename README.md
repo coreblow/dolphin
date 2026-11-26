@@ -23,6 +23,7 @@ This repository follows the same ecosystem split that CoreBlow uses to keep rele
 - **Atomic Checkpoint Persistence**: Records execution state atomically to disk after every step transition (`running`, `completed`, `failed`).
 - **Crash Recovery & Resume**: Resumes interrupted or crashed workflows seamlessly, skipping already completed steps without re-executing them.
 - **Configurable Retries**: Supports step-level retry attempts with configurable exponential/fixed delays (`retries`, `retryDelayMs`).
+- **Gateway JSON-RPC Dispatch**: Supports HTTP/JSON-RPC step execution (`rpc: { url, method, params }`) with timeout supervision and structured result capture.
 - **Supervised Execution**: Supervised execution with timeouts and structured output capture.
 
 ## Usage

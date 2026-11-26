@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export class WorkflowStep {
-  constructor({ id, command, inputs = {}, retries = 0, retryDelayMs = 0, timeoutMs = 30000, run = null }) {
+  constructor({ id, command, inputs = {}, retries = 0, retryDelayMs = 0, timeoutMs = 30000, run = null, rpc = null }) {
     this.id = String(id ?? "").trim();
     this.command = String(command ?? "").trim();
     this.inputs = { ...inputs };
@@ -11,10 +11,11 @@ export class WorkflowStep {
     this.retryDelayMs = Math.max(0, Number(retryDelayMs) || 0);
     this.timeoutMs = Math.max(500, Number(timeoutMs) || 30000);
     this.run = typeof run === "function" ? run : null;
+    this.rpc = rpc && typeof rpc === "object" ? { ...rpc } : null;
   }
 
   isRunnable() {
-    return this.id.length > 0 && (this.command.length > 0 || typeof this.run === "function");
+    return this.id.length > 0 && (this.command.length > 0 || typeof this.run === "function" || Boolean(this.rpc && this.rpc.method));
   }
 
   toJSON() {
@@ -25,6 +26,7 @@ export class WorkflowStep {
       retries: this.retries,
       retryDelayMs: this.retryDelayMs,
       timeoutMs: this.timeoutMs,
+      ...(this.rpc ? { rpc: this.rpc } : {}),
     };
   }
 }
@@ -112,7 +114,7 @@ export class CheckpointStore {
  * Resumable workflow runtime with persistent checkpoints and step retries.
  */
 export class WorkflowRuntime {
-  constructor({ plan, checkpointPath = null, logger = null, crashOnStepId = null }) {
+  constructor({ plan, checkpointPath = null, logger = null, crashOnStepId = null, gatewayUrl = null }) {
     if (!(plan instanceof WorkflowPlan)) {
       throw new Error("WorkflowRuntime requires a valid WorkflowPlan instance");
     }
@@ -125,6 +127,7 @@ export class WorkflowRuntime {
     this.store = checkpointPath ? new CheckpointStore(checkpointPath) : null;
     this.logger = logger;
     this.crashOnStepId = crashOnStepId;
+    this.gatewayUrl = gatewayUrl;
     this.state = this._initOrResumeState();
   }
 
@@ -226,6 +229,8 @@ export class WorkflowRuntime {
             inputs: step.inputs,
             stepResults: this.state.stepResults,
           });
+        } else if (step.rpc) {
+          output = await this._runGatewayRpc(step);
         } else {
           output = await this._runShellCommand(step.command, step.timeoutMs);
         }
@@ -254,6 +259,41 @@ export class WorkflowRuntime {
     }
 
     return lastResult;
+  }
+
+  async _runGatewayRpc(step) {
+    const url = step.rpc?.url || this.gatewayUrl;
+    if (!url) {
+      throw new Error(`Gateway RPC step ${step.id} requires rpc.url or runtime.gatewayUrl`);
+    }
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(step.rpc?.headers || {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: step.id,
+        method: step.rpc.method,
+        params: step.rpc.params ?? step.inputs ?? {},
+      }),
+      signal: AbortSignal.timeout(step.timeoutMs),
+    });
+    const text = await response.text();
+    let payload;
+    try {
+      payload = text ? JSON.parse(text) : {};
+    } catch {
+      throw new Error(`Gateway RPC step ${step.id} returned invalid JSON (${response.status})`);
+    }
+    if (!response.ok) {
+      throw new Error(`Gateway RPC step ${step.id} failed with HTTP ${response.status}: ${payload?.error?.message || text}`);
+    }
+    if (payload?.error) {
+      throw new Error(`Gateway RPC step ${step.id} error: ${payload.error.message || JSON.stringify(payload.error)}`);
+    }
+    return payload?.result !== undefined ? payload.result : payload;
   }
 
   _runShellCommand(cmdStr, timeoutMs) {

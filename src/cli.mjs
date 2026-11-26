@@ -51,7 +51,7 @@ async function main() {
     const runtime = new WorkflowRuntime({
       plan,
       checkpointPath,
-      logger: (msg) => console.log(msg),
+      logger: (msg) => console.error(msg),
     });
 
     const result = await runtime.execute();

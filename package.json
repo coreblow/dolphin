@@ -10,7 +10,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "test": "node test/workflow.test.mjs"
+    "test": "node test/workflow.test.mjs && node test/checkpoint-resume.test.mjs"
   },
   "bin": {
     "dolphin": "./src/cli.mjs"
